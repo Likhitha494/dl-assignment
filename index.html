@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sequence-Step Visualizer — Hidden States</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#3b82f6;--pos:#22c55e;--neg:#ef4444}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{background:linear-gradient(180deg,#061122 0%,#07121a 100%);color:#e6eef8;padding:20px}
+    .container{max-width:1100px;margin:0 auto}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{color:var(--muted);margin:0 0 18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03);padding:14px;border-radius:10px}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+    .controls > *{background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.02)}
+    input[type=text]{min-width:220px;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+    .row{display:flex;gap:12px}
+    .viz{display:flex;gap:12px;margin-top:12px}
+    .main-viz{flex:1}
+    .timeline{width:320px}
+    svg{display:block;width:100%;height:300px}
+    .bar{transition:height 300ms ease, transform 300ms ease}
+    .thumbs{display:flex;gap:8px;overflow:auto;padding:8px;margin-top:8px}
+    .thumb{width:72px;height:48px;border-radius:6px;background:rgba(255,255,255,0.02);display:flex;align-items:end;padding:6px;box-sizing:border-box;cursor:pointer;border:1px solid rgba(255,255,255,0.02)}
+    .thumb.active{outline:2px solid rgba(59,130,246,0.25)}
+    .small{font-size:12px;color:var(--muted)}
+    .btn{border:none;padding:8px 10px;border-radius:8px;cursor:pointer}
+    .btn.primary{background:var(--accent);color:white}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+    .footer{margin-top:12px;color:var(--muted);font-size:13px}
+    .range{width:160px}
+    .legend{display:flex;gap:8px;align-items:center}
+    .legend div{display:flex;gap:6px;align-items:center}
+    .chip{width:12px;height:12px;border-radius:2px}
+    .info{font-size:13px;color:var(--muted)}
+    @media (max-width:880px){.viz{flex-direction:column}.timeline{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Sequence-Step Visualizer — Hidden-state evolution</h1>
+    <p class="lead">Simple RNN: <code>h_t = tanh(Wx * x_t + Wh * h_{t-1} + b)</code>. Edit inputs, randomize weights, then Play to see step-by-step hidden state changes.</p>
+
+    <div class="card">
+      <div class="controls">
+        <div>
+          <label>Input sequence (comma or space separated)</label>
+          <input id="seqInput" type="text" value="0.5 -1 0.3 0.9 -0.6" />
+        </div>
+
+        <div>
+          <label>Hidden size</label>
+          <div class="row">
+            <input id="hiddenSize" type="number" min="2" max="20" value="6" style="width:70px" />
+            <div style="display:flex;align-items:center;gap:8px">
+              <button id="applyBtn" class="btn primary">Apply</button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label>Controls</label>
+          <div style="display:flex;gap:6px">
+            <button id="playBtn" class="btn primary">Play</button>
+            <button id="pauseBtn" class="btn ghost">Pause</button>
+            <button id="randBtn" class="btn ghost">Randomize weights</button>
+          </div>
+        </div>
+
+        <div>
+          <label>Speed</label>
+          <select id="speed" class="range">
+            <option value="1000">1s / step</option>
+            <option value="600" selected>0.6s / step</option>
+            <option value="300">0.3s / step</option>
+            <option value="150">0.15s / step</option>
+          </select>
+        </div>
+
+        <div>
+          <label>Step</label>
+          <input id="stepRange" type="range" min="0" max="0" value="0" style="width:180px" />
+          <div class="small info">Current step: <span id="stepLabel">0</span></div>
+        </div>
+
+      </div>
+
+      <div class="viz">
+        <div class="main-viz card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="small">Hidden state vector</div>
+            <div class="legend">
+              <div><div class="chip" style="background:var(--pos)"></div><div class="small">positive</div></div>
+              <div><div class="chip" style="background:var(--neg)"></div><div class="small">negative</div></div>
+            </div>
+          </div>
+
+          <svg id="barSvg" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid meet"></svg>
+
+          <div class="thumbs" id="thumbs"></div>
+        </div>
+
+        <div class="timeline card">
+          <div class="small" style="margin-bottom:8px">Sequence overview</div>
+          <div id="seqList" class="small info"></div>
+
+          <div style="margin-top:12px">
+            <div class="small">Weights preview</div>
+            <div class="small info" id="weightsInfo">Wx: — , Wh: —</div>
+          </div>
+
+          <div style="margin-top:12px">
+            <div class="small">Actions</div>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button id="exportBtn" class="btn ghost">Export JSON</button>
+              <button id="resetBtn" class="btn ghost">Reset</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="footer">Tip: click a small thumbnail below to jump to that step. Save the HTML and open it locally if your college blocks online sandboxes.</div>
+    </div>
+  </div>
+
+  <script>
+    // Minimal RNN visualizer (no frameworks)
+    // Author: Assistant — single-file HTML you can save and open in browser
+
+    // --- Helpers ---
+    const el = (id) => document.getElementById(id);
+    const seqInput = el('seqInput');
+    const hiddenSizeInput = el('hiddenSize');
+    const applyBtn = el('applyBtn');
+    const playBtn = el('playBtn');
+    const pauseBtn = el('pauseBtn');
+    const randBtn = el('randBtn');
+    const speedSel = el('speed');
+    const stepRange = el('stepRange');
+    const stepLabel = el('stepLabel');
+    const barSvg = el('barSvg');
+    const thumbs = el('thumbs');
+    const seqList = el('seqList');
+    const weightsInfo = el('weightsInfo');
+    const exportBtn = el('exportBtn');
+    const resetBtn = el('resetBtn');
+
+    let sequence = parseSequence(seqInput.value);
+    let hiddenSize = Number(hiddenSizeInput.value) || 6;
+    let Wx = null, Wh = null, b = null;
+    let states = []; // array of vectors, include h0 at index 0
+    let currentStep = 0;
+    let playing = false;
+    let timer = null;
+
+    function parseSequence(text){
+      return text.trim().split(/[,\s]+/).map(x=>Number(x)).filter(x=>!Number.isNaN(x));
+    }
+
+    function randInit(){
+      const seed = Math.floor(Math.random()*1e9);
+      // simple RNG (Xorshift) for reproducibility if needed
+      let s = seed || 12345;
+      function rnd(){ s ^= (s << 13); s ^= (s >>> 17); s ^= (s << 5); return (s >>> 0) / 4294967295; }
+      Wx = new Array(hiddenSize).fill(0).map(()=> (rnd()*2-1));
+      Wh = new Array(hiddenSize).fill(0).map(()=> new Array(hiddenSize).fill(0).map(()=> (rnd()*2-1)*0.5));
+      b  = new Array(hiddenSize).fill(0).map(()=> (rnd()*0.2-0.1));
+      weightsInfo.textContent = `Wx: [${Wx.slice(0,6).map(n=>n.toFixed(2)).join(',')}${Wx.length>6? '...':''}]  Wh: ${hiddenSize}x${hiddenSize}`;
+    }
+
+    function rnnStep(prevH, x){
+      const next = new Array(hiddenSize).fill(0);
+      for(let i=0;i<hiddenSize;i++){
+        let s = Wx[i]*x + b[i];
+        let row = Wh[i];
+        let acc = s;
+        for(let j=0;j<hiddenSize;j++) acc += row[j]*prevH[j];
+        next[i] = Math.tanh(acc);
+      }
+      return next;
+    }
+
+    function computeStates(){
+      states = [];
+      const h0 = new Array(hiddenSize).fill(0);
+      states.push(h0);
+      let prev = h0;
+      for(let t=0;t<sequence.length;t++){
+        const x = sequence[t];
+        const h = rnnStep(prev,x);
+        states.push(h);
+        prev = h;
+      }
+      stepRange.max = Math.max(0, states.length-1).toString();
+      if (currentStep > states.length-1) currentStep = states.length-1;
+      renderAll();
+    }
+
+    function clearSvg(){ while(barSvg.firstChild) barSvg.removeChild(barSvg.firstChild); }
+
+    function renderBar(step){
+      clearSvg();
+      const vec = states[step] || new Array(hiddenSize).fill(0);
+      const w = 800, h=300, margin=40;
+      barSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      const usableH = h - margin*2;
+
+      const maxAbs = Math.max(...vec.map(Math.abs), 1e-6);
+      const barWidth = Math.max(12, (w - 20) / hiddenSize - 6);
+
+      for(let i=0;i<hiddenSize;i++){
+        const val = vec[i] || 0;
+        const height = (Math.abs(val)/maxAbs) * (usableH/1.5);
+        const x = 20 + i*(barWidth+6);
+        const y = h/2 - (val>=0 ? height : 0);
+        const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+        rect.setAttribute('x', x);
+        rect.setAttribute('y', y);
+        rect.setAttribute('width', barWidth);
+        rect.setAttribute('height', Math.max(2,height));
+        rect.setAttribute('rx', 4);
+        rect.setAttribute('class','bar');
+        rect.setAttribute('fill', val>=0 ? 'var(--pos)' : 'var(--neg)');
+        rect.setAttribute('data-val', val.toFixed(4));
+        barSvg.appendChild(rect);
+
+        // label
+        const txt = document.createElementNS('http://www.w3.org/2000/svg','text');
+        txt.setAttribute('x', x + barWidth/2);
+        txt.setAttribute('y', h - 8);
+        txt.setAttribute('text-anchor','middle');
+        txt.setAttribute('font-size','11');
+        txt.setAttribute('fill','#9aa4b2');
+        txt.textContent = `u${i}`;
+        barSvg.appendChild(txt);
+      }
+
+      // center line
+      const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+      line.setAttribute('x1', 0); line.setAttribute('x2', w);
+      line.setAttribute('y1', h/2); line.setAttribute('y2', h/2);
+      line.setAttribute('stroke','rgba(255,255,255,0.03)'); line.setAttribute('stroke-width','1');
+      barSvg.appendChild(line);
+
+      // value tooltips on hover
+      Array.from(barSvg.querySelectorAll('.bar')).forEach(r=>{
+        r.addEventListener('mouseenter', (e)=>{
+          const val = r.getAttribute('data-val');
+          // simple tooltip
+          const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+          t.setAttribute('x', Number(r.getAttribute('x')) + 6);
+          t.setAttribute('y', Number(r.getAttribute('y')) - 6);
+          t.setAttribute('fill','#cfe9ff');
+          t.setAttribute('id','__tip');
+          t.setAttribute('font-size','12');
+          t.textContent = val;
+          barSvg.appendChild(t);
+        });
+        r.addEventListener('mouseleave', ()=>{ const t = barSvg.querySelector('#__tip'); if(t) t.remove(); });
+      });
+
+      stepLabel.textContent = step;
+      stepRange.value = step;
+      renderThumbs(step);
+    }
+
+    function renderThumbs(active){
+      thumbs.innerHTML = '';
+      for(let t=0;t<states.length;t++){
+        const box = document.createElement('div');
+        box.className = 'thumb' + (t===active? ' active':'');
+        box.title = 'Step ' + t;
+        // miniature bars
+        const vec = states[t] || new Array(hiddenSize).fill(0);
+        const maxAbs = Math.max(...vec.map(Math.abs),1e-6);
+        for(let i=0;i<Math.min(vec.length,8);i++){
+          const bar = document.createElement('div');
+          const height =  (Math.abs(vec[i]) / maxAbs) * 36 + 2;
+          bar.style.width = '6px'; bar.style.height = height + 'px';
+          bar.style.marginRight = '4px'; bar.style.background = vec[i]>=0 ? 'var(--pos)' : 'var(--neg)';
+          box.appendChild(bar);
+        }
+        box.addEventListener('click', ()=>{ currentStep = t; renderBar(currentStep); stop(); });
+        thumbs.appendChild(box);
+      }
+    }
+
+    function renderAll(){
+      // sequence text
+      seqList.innerHTML = '';
+      for(let i=0;i<sequence.length;i++){
+        const d = document.createElement('div');
+        d.textContent = `t=${i+1}: ${sequence[i]}`;
+        seqList.appendChild(d);
+      }
+      renderBar(currentStep);
+    }
+
+    function play(){
+      if(playing) return; playing = true;
+      const interval = Number(speedSel.value) || 600;
+      timer = setInterval(()=>{
+        if(states.length === 0) return;
+        currentStep = (currentStep + 1) % states.length;
+        renderBar(currentStep);
+      }, interval);
+    }
+    function stop(){ playing=false; if(timer) { clearInterval(timer); timer=null; } }
+
+    // --- events ---
+    applyBtn.addEventListener('click', ()=>{
+      sequence = parseSequence(seqInput.value);
+      hiddenSize = Math.max(2, Math.min(20, Number(hiddenSizeInput.value) || 6));
+      hiddenSizeInput.value = hiddenSize;
+      randInit();
+      currentStep = 0;
+      computeStates();
+    });
+
+    playBtn.addEventListener('click', ()=>{ play(); });
+    pauseBtn.addEventListener('click', ()=>{ stop(); });
+    randBtn.addEventListener('click', ()=>{ randInit(); computeStates(); });
+
+    stepRange.addEventListener('input', (e)=>{ currentStep = Number(e.target.value); renderBar(currentStep); stop(); });
+
+    exportBtn.addEventListener('click', ()=>{
+      const out = {sequence, hiddenSize, Wx, Wh, b, states};
+      const blob = new Blob([JSON.stringify(out,null,2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'rnn_visualizer_export.json'; document.body.appendChild(a); a.click(); a.remove();
+    });
+
+    resetBtn.addEventListener('click', ()=>{
+      seqInput.value = '0.5 -1 0.3 0.9 -0.6'; hiddenSizeInput.value = 6; sequence = parseSequence(seqInput.value); hiddenSize=6; randInit(); currentStep=0; computeStates(); stop(); });
+
+    // --- boot ---
+    randInit(); computeStates();
+  </script>
+</body>
+</html>
